@@ -310,7 +310,9 @@ agree; the same task with wrapping RTL fails at cycle 7. `formal` runs every `*.
 and requires a PASS marker. `lint` runs rules L001-L015 over a submitted law package
 (`LAWS.bend` plus `laws.manifest.yaml`) and passes only on no finding, quoting the rule
 that fired; the linter ships with the harness, so a missing package is a failure rather
-than a skip.
+than a skip. A `mutation.json` beside the manifest is the report L006 reads; without one
+the linter says `L006 not evaluated` instead of reporting a clean package it never
+checked for model sensitivity.
 
 `gate calibrate` runs the gate set over a corpus and reports gate sensitivity (GS: the
 share of bugs some gate rejected) and gate specificity (GSp: the share of correct
@@ -325,7 +327,15 @@ The report also says what each gate decided: what it caught, how much of that al
 how many correct implementations it rejected. A gate that caught nothing is named as
 inert, because a gate set is calibrated by its members earning the place, not by the
 union happening to work. `experiments/corpus/b1_fifo_laws` calibrates `lint` the same way
-`toy_counter` calibrates `trace`.
+`toy_counter` calibrates `trace`, and `experiments/corpus/toy_counter_laws` names both
+gates on one submission, which is the only corpus where `per gate:` has two lines to
+compare.
+
+`--sim-timeout` (default 900s) bounds one simulated DUT in `gate run` and `gate
+calibrate`. An entry whose simulation never returns is rejected with the limit in its
+reason, and the container is removed first — killing the `docker` client leaves the
+daemon's process holding the bind mount, so the run would otherwise wait on a temporary
+directory it cannot delete.
 
 `runner exec` runs the arm's command inside the sandbox started by `up`. `--submit`
 records a submission through the proxy afterwards; the policy has to permit `submit`, or

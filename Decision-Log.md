@@ -4,6 +4,36 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-11-26 - One corpus names two gates, and a hung simulation has a deadline
+
+**Decided:** `experiments/corpus/toy_counter_laws` calibrates `trace` and `lint` over one
+base submission — the `toy_counter` RTL and model plus a law package over that same model
+— so the `per gate:` table has two gates answering on the same entries. `--sim-timeout`
+bounds one simulated DUT in `gate run` and `gate calibrate`, and a timeout is a rejected
+entry naming its limit. A `mutation.json` beside the manifest is passed to the linter, so
+L006 runs where a package supplies the report and says `L006 not evaluated` where it does
+not.
+
+**Why:** with one gate per corpus, the contribution table could only report one line, and
+`sole_catch` had no meaning. A two-gate corpus is the only evidence that the table can
+tell two gates apart on real verdicts rather than injected ones. The timeout is the same
+argument at the run level: without a deadline, one hung simulation is a calibration whose
+duration is set by an event nobody scheduled.
+
+**Cost:** a fixture now duplicates the counter's RTL, model and plan, because the law
+package has to be grounded in something `trace` can simulate; drift between the two
+fixtures is checked by both corpora failing, not by a shared include. And the L006 entry's
+report is the real output of a one-mutant run, so `total: 1`: it shows the rule firing on
+the evidence supplied, not a kill rate for the law set.
+
+**Evidence:** `gate calibrate --corpus experiments/corpus/toy_counter_laws`; `per gate:`
+with a line each for `trace` and `lint`. Tests: `TestSimulationTimeouts` in
+`tests/test_gates.py` hangs a real child process against a real `subprocess.run` deadline
+and requires exit 1, and `TestLintGate` covers the report reaching the linter, a finding
+that fails, and an unreadable report failing by name.
+
+---
+
 ## 2026-11-26 - `lint` is a gate, and a gate that caught nothing is named
 
 **Decided:** the law linter is the third implemented gate (`gate run lint`). It judges a
