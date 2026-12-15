@@ -1,24 +1,28 @@
 # Repository map
 
+> **Canonical source:** this page is the map; the [README](https://github.com/JoeyHammoth/bendEDA/blob/main/README.md) is the front door and the [protocol](https://github.com/JoeyHammoth/bendEDA/blob/main/bend2-agentic-eda-research-design.md) is normative. Update the map when a directory moves.
+
 ```text
 bend2-agentic-eda-research-design.md   the protocol (v0.4). Normative. Appendices G-J carry the authoring, proof and public-repo standards
 README.md                              the study in one page, plus quickstart
+AGENTS.md                              how a coding agent changes the repository safely
 bendeda/                               the harness
-  cli.py                               all 16 commands; planned ones exit 3
+  cli.py                               all 18 commands; planned ones exit 3
   metrics/core.py                      §10 definitions as pure functions
   plugins/interfaces.py                LawLanguage, Translator, Gate, Oracle, HardwareBoard
   laws/                                law lint (L001-L015), model mutation (LA3), PEH list (peh.py)
   oracle.py                            sealed-oracle archive, Merkle commitment, verification
   schemas/                             run, event, task, policy, provenance
 tests/                                 stdlib unittest; metric answers, BendBV gate, law-lint fixture set
-tools/                                 hygiene checkers (secrets, locked files, SPDX, whitespace, DCO, oracle absence, site)
+tools/                                 hygiene checkers (secrets, locked files, SPDX, whitespace, DCO, oracle absence, site, owned links, base pins, image layer lists)
 tasks/<tier>/<task>/                   task packages; see tasks/README.md; tasks/seq/B1_fifo is the first (draft)
 bv/                                    BendBV: U32 + mask(w) bit-vectors, with proofs
 docker/                                pinned build definitions; Dockerfiles only, no prebuilt images
 experiments/                           run matrices (pilot, trackA, ablations, B, C, D)
 results/                               small aggregates only; bundles are release assets
 docs/                                  research notes, wiki source, proof cookbook and its examples
-site/                                  GitHub Pages developer site
+site/                                  GitHub Pages developer site, its theme manifest and 404 page
+.github/assets/                        generated banner, social preview and diagram SVGs
 amendments/                            dated amendment records and the template
 oracle_sealed/                         ciphertext, commitment.json and the public canary GUID only
 locked/                                LOCKED.json hash manifest (empty until the first freeze)

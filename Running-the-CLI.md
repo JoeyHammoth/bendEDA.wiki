@@ -1,5 +1,7 @@
 # Running the CLI
 
+> **Canonical source:** the [docs site CLI reference](https://joeyhammoth.github.io/bendEDA/#cli) lists every command with its state, and `docs/README.md` says which surfaces to update when one changes. This page is the longer walkthrough.
+
 ## Install
 
 ```bash
@@ -81,6 +83,23 @@ bendeda conformance trace --module .bend-cache/out/model.mjs \
   --spec experiments/fixtures/toy_counter/dut.json \
   --plan path/to/plan.json
 ```
+
+A design whose input is an ADT — a FIFO's push/pop, not a counter increment — uses
+`ops` instead of `incs`: one model constructor per cycle, a model function for the
+initial state, and a model function sampled after each step.
+
+```json
+{
+  "ops": [{"op": "Push", "din": 11}, {"op": "Pop"}],
+  "init": "empty_fifo",
+  "observe": "dout",
+  "stimulus": {"push": [1, 0], "pop": [0, 1], "din": [11, 0]}
+}
+```
+
+The driver records `observe`'s value as `out`, so the same comparator and the same
+generated testbench judge both kinds of plan; `dut.json` maps the cycles to ports.
+`experiments/corpus/b1_fifo_rtl/submission/plan.json` is a worked example.
 
 ## The checker canary suite
 
@@ -219,8 +238,15 @@ The canary GUID in `oracle_sealed/canary.txt` is refused in any file under
 
 ```bash
 bendeda proxy serve --policy policy.json --events .bend-cache/run/events.jsonl --port 8765
+bendeda proxy serve --policy policy.json --events .bend-cache/run/events.jsonl \
+  --mcp mcp.json                              # serve net and stdio MCP tools too
 bendeda proxy decide --policy policy.json --tool fs-read --resource oracle/b1/checks.md
-bendeda replay --events .bend-cache/run/events.jsonl --policy policy.json --max-calls 40
+bendeda replay --events .bend-cache/run/events.jsonl --policy policy.json --max-calls 40 \
+  --results .bend-cache/run/results           # also re-hash every stored result
+bendeda rf --events .bend-cache/run/events.jsonl --policy policy.json \
+  --results .bend-cache/run/results --workspace tasks/seq/B1_fifo \
+  --submission B1_fifo/submission --expected .bend-cache/run/cell.json \
+  --out .bend-cache/run/rf.json -- python -m my_arm
 ```
 
 The proxy answers allow/deny for every tool call and writes one JSONL line per
@@ -234,10 +260,14 @@ from it, 1 a decision does not (the sequence number and both rules are printed),
 there was nothing to replay. A `budget` refusal is the proxy's ceiling, not the
 policy's decision, so `--max-calls` supplies the allowance the run declared; the
 `infra` marker the harness writes is not a tool call and is skipped. `score` reads the
-allowance from `expected.json`, so a budget-exhausted run is still evidence. It replays
-the proxy's decisions, not a scored run: replaying tool results and model calls is the rest of
-[#15](https://github.com/JoeyHammoth/bendEDA/issues/15); `docs/policy-proxy.md` states
-what is missing.
+allowance from `expected.json`, so a budget-exhausted run is still evidence.
+
+`rf` is the outcome check: it serves the recorded results to a second run of the arm
+and compares the submission digest and `S` (and `V`, when `--gates` names them) with
+the recorded `cell.json`. It is `null` when the run recorded no results, never a
+faithful zero. Model calls are still the rest of
+[#15](https://github.com/JoeyHammoth/bendEDA/issues/15); `docs/policy-proxy.md`
+states what is missing.
 
 ## The sandbox: plan, up, check, down
 
@@ -245,18 +275,23 @@ what is missing.
 bendeda runner plan --workspace tasks --policy tests/fixtures/proxy/policy.json \
   --events .bend-cache/events/run.jsonl     # prints docker commands, starts nothing
 bendeda runner up   --workspace tasks --policy tests/fixtures/proxy/policy.json \
-  --events .bend-cache/events/run.jsonl     # network, then proxy, then agent
+  --events .bend-cache/events/run.jsonl     # networks, proxy, egress leg, then agent
 bendeda runner check bendeda-agent --workspace tasks --oracle oracle_sealed
+bendeda runner check bendeda-policy-proxy --egress bendeda-egress
 bendeda runner down
 ```
 
-`runner up` creates an internal network, starts the proxy on it, waits for the proxy's
-`/health`, and only then creates the agent container, whose single bind mount is the
-workspace. Any failure tears down what started, so a failed `up` leaves no agent
-without its proxy. `runner check` inspects a live container and exits 1 naming each
-problem: another network, host networking, a mount that is not the workspace, or a
-mount that contains the oracle. `runner down` removes both containers and the network;
-something already gone is not a failure. Before creating anything, `up` asks the image for
+`runner up` creates the internal network (no gateway) and an ordinary bridge network
+for the proxy's egress leg, starts the proxy on the internal network, attaches the
+second leg with `docker network connect`, waits for the proxy's `/health`, and only
+then creates the agent container, whose single bind mount is the workspace and whose
+only network is the internal one. Any failure tears down what started, so a failed `up`
+leaves no agent without its proxy. `runner check` inspects a live container and exits 1
+naming each problem: another network, host networking, a mount that is not the
+workspace, or a mount that contains the oracle. With `--egress`, the container must be
+on exactly the internal network and that leg, and the leg must not itself be internal.
+`runner down` removes both containers and both networks; something already gone is not
+a failure. Before creating anything, `up` asks the image for
 its copy of `bendeda` and compares it with the checkout: a harness image built before your
 last change would otherwise fail inside the sandbox as `unrecognized arguments`, which
 reads like a bug in the command rather than a stale image. `BENDEDA_SKIP_IMAGE_CHECK=1`
@@ -310,15 +345,14 @@ agree; the same task with wrapping RTL fails at cycle 7. `formal` runs every `*.
 and requires a PASS marker. `lint` runs rules L001-L015 over a submitted law package
 (`LAWS.bend` plus `laws.manifest.yaml`) and passes only on no finding, quoting the rule
 that fired; the linter ships with the harness, so a missing package is a failure rather
-than a skip. A `mutation.json` beside the manifest is the report L006 reads; without one
-the linter says `L006 not evaluated` instead of reporting a clean package it never
-checked for model sensitivity.
+than a skip.
 
 `gate calibrate` runs the gate set over a corpus and reports gate sensitivity (GS: the
 share of bugs some gate rejected) and gate specificity (GSp: the share of correct
-implementations accepted). A corpus declares a base submission, its gate set and one
-entry per variant; an entry holds only the files it replaces, so a bug is a one-file
-diff. `mutant` and `seeded` are reported apart. An entry whose gates skipped is
+implementations accepted). A corpus declares its bases (one or more directories, staged in
+order), its gate set and one entry per variant; an entry holds only the files it
+replaces, so a bug is a one-file diff. A second base is how a study task's law package
+is staged together with the RTL a submission supplies. `mutant` and `seeded` are reported apart. An entry whose gates skipped is
 *undecidable* — excluded from the rate and listed — so a machine without a simulator
 exits 3 rather than reporting a sensitivity it never measured. Exit 0 calibrated, 1
 calibrated and failing, 3 not calibrated.
@@ -327,15 +361,7 @@ The report also says what each gate decided: what it caught, how much of that al
 how many correct implementations it rejected. A gate that caught nothing is named as
 inert, because a gate set is calibrated by its members earning the place, not by the
 union happening to work. `experiments/corpus/b1_fifo_laws` calibrates `lint` the same way
-`toy_counter` calibrates `trace`, and `experiments/corpus/toy_counter_laws` names both
-gates on one submission, which is the only corpus where `per gate:` has two lines to
-compare.
-
-`--sim-timeout` (default 900s) bounds one simulated DUT in `gate run` and `gate
-calibrate`. An entry whose simulation never returns is rejected with the limit in its
-reason, and the container is removed first — killing the `docker` client leaves the
-daemon's process holding the bind mount, so the run would otherwise wait on a temporary
-directory it cannot delete.
+`toy_counter` calibrates `trace`.
 
 `runner exec` runs the arm's command inside the sandbox started by `up`. `--submit`
 records a submission through the proxy afterwards; the policy has to permit `submit`, or
